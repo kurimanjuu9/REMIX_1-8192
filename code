@@ -1,0 +1,717 @@
+<!DOCTYPE html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>1/8192 Door Picker</title>
+    <meta name="description" content="1/8192確率体験がモチーフ。左右の扉から正解を選び、13連続で当てればクリア。" />
+
+    <!-- REQUIRED: Farcade SDK -->
+    <script src="https://cdn.jsdelivr.net/npm/@farcade/game-sdk@0.2.1/dist/index.min.js"></script>
+
+    <style>
+      :root {
+        /* Tunables */
+        --speed: 1; /* not used in this game but reserved */
+
+        /* Theme: 濃紺×シアン系 */
+        --bg: #070a14;
+        --panel: #0d1326;
+        --accent: #0de0ff;
+        --accent-2: #19ffd8;
+        --bad: #ff3d5a;
+        --hud: #cfefff;
+        --hud-dim: #84a5bb;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        height: 100%;
+      }
+      body {
+        margin: 0;
+        padding: 0;
+        color: var(--hud);
+        background: radial-gradient(1200px 800px at 50% 10%, #0b1024 0%, var(--bg) 60%);
+        font-family:
+          system-ui,
+          -apple-system,
+          Segoe UI,
+          Roboto,
+          Helvetica,
+          Arial,
+          "Noto Sans JP",
+          "Hiragino Kaku Gothic ProN",
+          "Yu Gothic",
+          sans-serif;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        touch-action: manipulation;
+      }
+
+      .game {
+        position: relative;
+        width: 100%;
+        max-width: 480px;
+        min-height: 100vh;
+        max-height: 100vh;
+        display: grid;
+        grid-template-rows: auto 1fr auto;
+        gap: 10px;
+        padding: 14px 14px calc(env(safe-area-inset-bottom, 10px) + 10px);
+      }
+
+      /* HUD */
+      .hud {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        align-items: center;
+        gap: 8px 12px;
+      }
+      .title {
+        justify-self: start;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        font-size: 13px;
+        color: var(--accent);
+        background: rgba(13, 224, 255, 0.08);
+        border: 1px solid rgba(13, 224, 255, 0.35);
+        border-radius: 999px;
+        padding: 4px 10px;
+        text-shadow: 0 0 8px rgba(13, 224, 255, 0.4);
+      }
+      #msg {
+        grid-column: 1 / -1;
+        justify-self: center;
+        font-size: 16px;
+        color: var(--hud);
+      }
+
+      /* Steps indicator (13) */
+      #steps {
+        display: grid;
+        grid-auto-flow: column;
+        grid-auto-columns: 1fr;
+        gap: 6px;
+        width: min(100%, 460px);
+        margin: 6px auto 0 auto;
+      }
+      .step {
+        height: 6px;
+        border-radius: 6px;
+        background: rgba(120, 180, 210, 0.25);
+        box-shadow: inset 0 0 0 1px rgba(120, 180, 210, 0.35);
+        transition:
+          background 120ms ease,
+          box-shadow 120ms ease;
+      }
+      .step.on {
+        background: linear-gradient(90deg, var(--accent-2), var(--accent));
+        box-shadow: 0 0 10px rgba(33, 255, 216, 0.6);
+      }
+      .step.fail {
+        background: var(--bad);
+        box-shadow: 0 0 10px rgba(255, 61, 90, 0.7);
+      }
+
+      /* Board */
+      .board {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .board {
+        position: relative;
+        border-radius: 16px;
+        background: none;
+        box-shadow: none;
+        display: grid;
+        grid-template-rows: auto 1fr;
+        overflow: hidden;
+      }
+      .tip {
+        padding: 10px 12px;
+        font-size: 13px;
+        color: var(--hud-dim);
+        text-align: center;
+        border-bottom: 1px solid rgba(120, 180, 210, 0.2);
+      }
+
+      .door-area {
+        display: grid;
+        grid-template-columns: auto auto;
+        gap: 14px;
+        padding: 16px 16px 20px;
+        justify-content: center; /* center horizontally */
+        align-content: center; /* center vertically */
+        justify-items: center;
+        align-items: center;
+        min-height: 100%;
+      }
+
+      .door {
+        /* center each image block */
+        margin: 0 auto;
+      }
+      .door {
+        width: 100%;
+        max-width: var(--door-max-width, 190px);
+        aspect-ratio: var(--door-aspect, 3 / 4);
+        border-radius: 14px;
+        background-size: cover;
+        background-position: center;
+        background-repeat: no-repeat;
+        position: relative;
+        cursor: pointer;
+        outline: none;
+        border: none;
+        box-shadow: none;
+        transition:
+          transform 140ms ease,
+          box-shadow 140ms ease,
+          border-color 140ms ease;
+        overflow: hidden;
+      }
+      .door:focus-visible {
+        outline: 3px solid #fff;
+        outline-offset: 2px;
+      }
+      .door:hover {
+        transform: none;
+        box-shadow: none;
+      }
+      .door.disabled {
+        pointer-events: none;
+        filter: grayscale(0.3) brightness(0.8);
+      }
+
+      .door::after {
+        content: "";
+        display: none;
+        position: absolute;
+        left: 10px;
+        right: 10px;
+        bottom: 10px;
+        text-align: center;
+        color: #001218;
+        font-weight: 800;
+        letter-spacing: 0.06em;
+        font-size: 14px;
+        padding: 8px 10px;
+        border-radius: 10px;
+        background: linear-gradient(180deg, var(--accent-2), var(--accent));
+        box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.15);
+      }
+
+      .result-flash {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        background: radial-gradient(220px 180px at 50% 50%, rgba(255, 255, 255, 0.65), transparent 70%);
+        opacity: 0;
+        mix-blend-mode: screen;
+        transition: opacity 120ms ease;
+      }
+      .result-flash.on {
+        opacity: 1;
+      }
+
+      /* Controls */
+      .start-only .hud,
+      .start-only .board {
+        display: none !important;
+      }
+      .start-only #retryBtn {
+        display: none !important;
+      }
+      .start-only .controls #startBtn {
+        display: inline-block !important;
+      }
+      .start-only .controls {
+        justify-content: center;
+      }
+
+      /* Probability label */
+      #prob {
+        position: absolute;
+        top: 10px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 2;
+        font-weight: 800;
+        letter-spacing: 0.06em;
+        color: var(--hud);
+        text-shadow: 0 0 10px rgba(13, 224, 255, 0.35);
+      }
+
+      .controls {
+        display: flex;
+        justify-content: center;
+        gap: 12px;
+      }
+      button {
+        appearance: none;
+        border: 0;
+        cursor: pointer;
+        color: #001218;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        background: linear-gradient(180deg, var(--accent-2), var(--accent));
+        box-shadow: none;
+        border-radius: 999px;
+        padding: 12px 20px;
+        min-width: 140px;
+        font-size: 16px;
+      }
+      button:focus-visible {
+        outline: 3px solid #fff;
+        outline-offset: 2px;
+      }
+      #retryBtn {
+        display: none;
+      }
+
+      @media (max-width: 420px) {
+        .door-area {
+          gap: 10px;
+          padding: 14px;
+        }
+        .door {
+          max-width: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="game start-only" role="application" aria-label="1/8192 Door Picker">
+      <!-- HUD -->
+      <div class="hud" aria-live="polite" aria-atomic="true">
+        <div class="title">1/8192 Door Picker</div>
+        <div></div>
+        <div id="msg">Startで開始。左右の扉から当たりを選んでください。</div>
+        <div id="steps" aria-label="進捗インジケータ" style="display: none">
+          <div class="step"></div>
+          <div class="step"></div>
+          <div class="step"></div>
+          <div class="step"></div>
+          <div class="step"></div>
+          <div class="step"></div>
+          <div class="step"></div>
+          <div class="step"></div>
+          <div class="step"></div>
+          <div class="step"></div>
+          <div class="step"></div>
+          <div class="step"></div>
+          <div class="step"></div>
+        </div>
+      </div>
+
+      <!-- Board -->
+      <div class="board" id="board">
+        <div id="prob" aria-live="polite" aria-atomic="true">1/2</div>
+        <div class="door-area">
+          <button class="door" id="doorLeft"></button>
+          <button class="door" id="doorRight"></button>
+          <div class="result-flash" id="flash"></div>
+        </div>
+      </div>
+
+      <!-- Controls -->
+      <div class="controls">
+        <button id="startBtn" aria-controls="board">Start</button>
+        <button id="retryBtn" aria-controls="board">Retry</button>
+      </div>
+    </div>
+
+    <!-- Assets config (images/sounds) -->
+    <script id="game-assets" type="application/json">
+      {
+        "doors": {
+          "left": "https://remix.gg/blob/a6d10ee3-5fbc-4313-b7ee-dfa2704b5a19/e5227d28-b3c6-4ccb-abe5-44fce4c16a41-oD95KXxRsH4gVJw8M2u7GcbrgrYsxv.png?P3Xo",
+          "right": "https://remix.gg/blob/a6d10ee3-5fbc-4313-b7ee-dfa2704b5a19/e5227d28-b3c6-4ccb-abe5-44fce4c16a41-oD95KXxRsH4gVJw8M2u7GcbrgrYsxv.png?P3Xo"
+        },
+        "sounds": {
+          "pass": "",
+          "fail": ""
+        },
+        "_meta": {
+          "doors.left": {
+            "label": "Left Door Image",
+            "category": "Visuals"
+          },
+          "doors.right": {
+            "label": "Right Door Image",
+            "category": "Visuals"
+          },
+          "sounds.pass": {
+            "label": "Pass Sound",
+            "category": "Sound Effects"
+          },
+          "sounds.fail": {
+            "label": "Fail Sound",
+            "category": "Sound Effects"
+          }
+        }
+      }
+    </script>
+
+    <!-- Game configuration -->
+    <script id="game-config" type="application/json">
+      {
+        "colors": {
+          "background": "#070a14",
+          "hud": "#cfefff",
+          "accent": "#0de0ff",
+          "accent2": "#19ffd8",
+          "bad": "#ff3d5a"
+        },
+        "gameplay": {
+          "goalPasses": 13
+        },
+        "ui": {
+          "showFlash": true,
+          "doorMaxWidth": 200,
+          "doorAspect": "3 / 4"
+        },
+        "_meta": {
+          "colors.background": {
+            "type": "color",
+            "label": "Background"
+          },
+          "colors.hud": {
+            "type": "color",
+            "label": "HUD"
+          },
+          "colors.accent": {
+            "type": "color",
+            "label": "Accent"
+          },
+          "colors.accent2": {
+            "type": "color",
+            "label": "Accent 2"
+          },
+          "colors.bad": {
+            "type": "color",
+            "label": "Bad"
+          },
+          "gameplay.goalPasses": {
+            "type": "number",
+            "label": "Goal Passes",
+            "min": 3,
+            "max": 20,
+            "step": 1
+          },
+          "ui.showFlash": {
+            "type": "boolean",
+            "label": "Flash On Pass"
+          },
+          "ui.doorMaxWidth": {
+            "type": "number",
+            "label": "Door Max Width (px)",
+            "min": 120,
+            "max": 360,
+            "step": 5
+          },
+          "ui.doorAspect": {
+            "type": "select",
+            "label": "Door Aspect Ratio",
+            "options": ["3 / 4", "2 / 3", "1 / 2"]
+          }
+        }
+      }
+    </script>
+
+    <script>
+      let CONFIG = {};
+      let ASSETS = {};
+      const loadedSounds = {};
+
+      function initAssets() {
+        try {
+          ASSETS = JSON.parse(document.getElementById("game-assets").textContent);
+        } catch (e) {
+          ASSETS = {};
+        }
+        // preload sounds if provided
+        if (ASSETS.sounds?.pass) loadedSounds.pass = new Audio(ASSETS.sounds.pass);
+        if (ASSETS.sounds?.fail) loadedSounds.fail = new Audio(ASSETS.sounds.fail);
+        // listen for asset updates
+        window.addEventListener("message", (event) => {
+          if (event.data?.type === "UPDATE_ASSETS") {
+            ASSETS = event.data.assets || ASSETS;
+            if (ASSETS.sounds?.pass) (loadedSounds.pass ||= new Audio()).src = ASSETS.sounds.pass;
+            if (ASSETS.sounds?.fail) (loadedSounds.fail ||= new Audio()).src = ASSETS.sounds.fail;
+            // apply door images live if updated
+            applyDoorImages();
+          }
+        });
+      }
+
+      function initConfig() {
+        try {
+          CONFIG = JSON.parse(document.getElementById("game-config").textContent);
+        } catch (e) {
+          CONFIG = {};
+        }
+        const root = document.documentElement;
+        if (CONFIG.colors) {
+          if (CONFIG.ui) {
+            if (typeof CONFIG.ui.doorMaxWidth === "number")
+              root.style.setProperty("--door-max-width", CONFIG.ui.doorMaxWidth + "px");
+            if (CONFIG.ui.doorAspect) root.style.setProperty("--door-aspect", CONFIG.ui.doorAspect);
+          }
+
+          root.style.setProperty("--bg", CONFIG.colors.background || "#070a14");
+          root.style.setProperty("--hud", CONFIG.colors.hud || "#cfefff");
+          root.style.setProperty("--accent", CONFIG.colors.accent || "#0de0ff");
+          root.style.setProperty("--accent-2", CONFIG.colors.accent2 || "#19ffd8");
+          root.style.setProperty("--bad", CONFIG.colors.bad || "#ff3d5a");
+        }
+        window.onConfigUpdate && window.onConfigUpdate(CONFIG);
+        window.addEventListener("message", (event) => {
+          if (event.data?.type === "UPDATE_CONFIG") {
+            if (CONFIG.ui) {
+              if (typeof CONFIG.ui.doorMaxWidth === "number")
+                root.style.setProperty("--door-max-width", CONFIG.ui.doorMaxWidth + "px");
+              if (CONFIG.ui.doorAspect) root.style.setProperty("--door-aspect", CONFIG.ui.doorAspect);
+            }
+
+            CONFIG = event.data.config || CONFIG;
+            if (CONFIG.colors) {
+              root.style.setProperty("--bg", CONFIG.colors.background || "#070a14");
+              root.style.setProperty("--hud", CONFIG.colors.hud || "#cfefff");
+              root.style.setProperty("--accent", CONFIG.colors.accent || "#0de0ff");
+              root.style.setProperty("--accent-2", CONFIG.colors.accent2 || "#19ffd8");
+              root.style.setProperty("--bad", CONFIG.colors.bad || "#ff3d5a");
+            }
+            window.onConfigUpdate && window.onConfigUpdate(CONFIG);
+          }
+        });
+      }
+
+      // Game state
+      let gameStarted = false;
+      let gameScore = 0; // 成功回数
+      let ended = false;
+      let isMuted = false;
+
+      // Probability label
+      function updateProbability() {
+        if (!probEl) return;
+        const next = gameScore + 1; // next pick probability
+        const denom = Math.pow(2, next);
+        probEl.textContent = `1/${denom}`;
+      }
+      // DOM refs
+      let msgEl, stepsEl, startBtn, retryBtn, leftDoor, rightDoor, flashEl, probEl, gameContainer;
+
+      function setMessage(t) {
+        msgEl.textContent = t;
+      }
+      function playSound(key) {
+        if (isMuted) return;
+        const a = loadedSounds[key];
+        if (!a) return;
+        try {
+          a.currentTime = 0;
+          const r = a.play();
+          if (r && typeof r.catch === "function") r.catch(() => {});
+        } catch (_) {}
+      }
+
+      function applyDoorImages() {
+        if (leftDoor && rightDoor) {
+          if (ASSETS.doors?.left) leftDoor.style.backgroundImage = `url(${ASSETS.doors.left})`;
+          if (ASSETS.doors?.right) rightDoor.style.backgroundImage = `url(${ASSETS.doors.right})`;
+        }
+      }
+
+      function setupUI() {
+        msgEl = document.getElementById("msg");
+        stepsEl = document.getElementById("steps");
+        startBtn = document.getElementById("startBtn");
+        retryBtn = document.getElementById("retryBtn");
+        leftDoor = document.getElementById("doorLeft");
+        rightDoor = document.getElementById("doorRight");
+        flashEl = document.getElementById("flash");
+        probEl = document.getElementById("prob");
+        gameContainer = document.querySelector(".game");
+
+        // initialize probability label
+        updateProbability();
+
+        // door images
+        applyDoorImages();
+
+        // Listeners
+        startBtn.addEventListener("click", () => {
+          if (!gameStarted) startGame();
+        });
+        /* retry button disabled per request */
+
+        // Door picks
+        leftDoor.addEventListener("click", () => pick("left"));
+        rightDoor.addEventListener("click", () => pick("right"));
+        leftDoor.addEventListener(
+          "touchstart",
+          (e) => {
+            e.preventDefault();
+            pick("left");
+          },
+          { passive: false },
+        );
+        rightDoor.addEventListener(
+          "touchstart",
+          (e) => {
+            e.preventDefault();
+            pick("right");
+          },
+          { passive: false },
+        );
+      }
+
+      function resetIndicators() {
+        /* no gauge now */
+      }
+
+      function startGame() {
+        ended = false;
+        gameStarted = true;
+        gameScore = 0;
+        startBtn.style.display = "none";
+        retryBtn.style.display = "none";
+        if (gameContainer) gameContainer.classList.remove("start-only");
+        updateProbability();
+        leftDoor.classList.remove("disabled");
+        rightDoor.classList.remove("disabled");
+        resetIndicators();
+        setMessage("進行中… 当たりの扉を選んでください");
+        // first round setup
+        prepareRound();
+      }
+
+      function endGame(success) {
+        if (ended) return;
+        ended = true;
+        gameStarted = false;
+        leftDoor.classList.add("disabled");
+        rightDoor.classList.add("disabled");
+        /* retry removed per request */
+        startBtn.style.display = "none";
+        setMessage(success ? "クリア！ 13/13 達成" : "ゲームオーバー");
+        // REQUIRED: Send final score (caught for preview safety)
+        try {
+          const p = window.FarcadeSDK?.singlePlayer?.actions?.gameOver?.({ score: gameScore });
+          if (p && typeof p.catch === "function") p.catch(() => {});
+        } catch (_) {}
+      }
+
+      function flash() {
+        if (!CONFIG.ui?.showFlash) return;
+        flashEl.classList.add("on");
+        setTimeout(() => flashEl.classList.remove("on"), 90);
+      }
+
+      // current correct side for this round
+      let correctSide = "left";
+
+      function prepareRound() {
+        // Random 50/50
+        correctSide = Math.random() < 0.5 ? "left" : "right";
+        // Optionally, you could change labels or subtle hints; keep neutral for fairness
+      }
+
+      function pick(side) {
+        if (!gameStarted || ended) return;
+        // judge once per round
+        const idx = gameScore; // 0-based progress index
+        if (side === correctSide) {
+          // success
+          gameScore++;
+          flash();
+          playSound("pass");
+          if (gameScore >= (CONFIG.gameplay.goalPasses || 13)) {
+            endGame(true);
+            return;
+          }
+          updateProbability();
+          prepareRound();
+        } else {
+          // failure
+          playSound("fail");
+          endGame(false);
+        }
+      }
+
+      function init() {
+        initAssets();
+        initConfig();
+        setupUI();
+        // REQUIRED: Farcade ready (guarded for preview)
+        try {
+          const p = window.FarcadeSDK?.singlePlayer?.actions?.ready?.();
+          if (p && typeof p.catch === "function") p.catch(() => {});
+        } catch (_) {}
+        // REQUIRED: Farcade events
+        if (window.FarcadeSDK?.on)
+          window.FarcadeSDK.on("play_again", () => {
+            if (!gameStarted) startGame();
+          });
+        if (window.FarcadeSDK?.on)
+          window.FarcadeSDK.on("toggle_mute", (data) => {
+            isMuted = !!(data && data.isMuted);
+          });
+        setMessage("Startで開始。左右の扉から当たりを選んでください。");
+      }
+
+      window.onConfigUpdate = (config) => {
+        // react to color changes already applied in initConfig
+      };
+
+      // Consolidated preview-safe handlers to swallow opaque SDK rejections (capture first)
+      (function () {
+        const swallow = (reason) => {
+          if (reason && typeof reason === "object" && String(reason) === "[object Object]") return true;
+          if (typeof reason === "string" && reason === "[object Object]") return true;
+          if (reason && typeof reason.message === "string" && reason.message === "[object Object]") return true;
+          return false;
+        };
+        // Capture-phase handlers to run before other listeners
+        window.addEventListener(
+          "unhandledrejection",
+          (e) => {
+            if (swallow(e.reason)) {
+              e.preventDefault();
+            }
+          },
+          { capture: true },
+        );
+        window.addEventListener(
+          "error",
+          (e) => {
+            if (swallow(e.error || e.message)) {
+              e.preventDefault();
+            }
+          },
+          { capture: true },
+        );
+        // Fallback legacy handlers
+        window.onunhandledrejection = (e) => {
+          if (swallow(e && e.reason)) {
+            e.preventDefault && e.preventDefault();
+            return true;
+          }
+        };
+        window.onerror = (msg, src, line, col, err) => {
+          if (swallow(err || msg)) return true;
+        };
+      })();
+
+      window.addEventListener("load", init);
+    </script>
+  </body>
+</html>
