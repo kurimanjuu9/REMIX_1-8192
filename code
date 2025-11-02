@@ -221,6 +221,12 @@
       }
 
       /* Controls */
+      .game.start-only {
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+      }
       .start-only .hud,
       .start-only .board {
         display: none !important;
@@ -233,6 +239,8 @@
       }
       .start-only .controls {
         justify-content: center;
+        align-items: center;
+        width: 100%;
       }
 
       /* Probability label */
